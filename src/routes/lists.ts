@@ -1,15 +1,18 @@
-import { Router } from 'express';
+import { Router,type Request,type Response,type NextFunction } from 'express';
 import { nanoid } from 'nanoid';
-import { getAllLists, getList, saveList, deleteList, getCategories, type ListMeta } from '../utils/frontmatter.js';
+import * as store from '../utils/list-store.js';
+import { type ListMeta } from '../utils/frontmatter.js';
 import { slugify } from '../utils/slugify.js';
 import { optionalAuth, requireAuth, signEditToken, verifyEditToken } from '../middleware/auth.js';
 
 export const listsRouter = Router();
+const route = (handler:(req:Request,res:Response)=>Promise<void>) =>
+  (req:Request,res:Response,next:NextFunction)=>{void handler(req,res).catch(next);};
 
 // Browse all public lists (+ own private lists if logged in)
-listsRouter.get('/', optionalAuth, (req, res) => {
+listsRouter.get('/', optionalAuth, route(async (req, res) => {
   const { category, tag, user, q } = req.query;
-  const lists = getAllLists({
+  const lists = await store.browse({
     category: category as string,
     tag: tag as string,
     user: user as string,
@@ -17,18 +20,18 @@ listsRouter.get('/', optionalAuth, (req, res) => {
     viewer: req.user?.username,
   });
   res.json({ lists });
-});
+}));
 
 // Get categories
-listsRouter.get('/categories', (_req, res) => {
-  res.json({ categories: getCategories() });
-});
+listsRouter.get('/categories', route(async (_req, res) => {
+  res.json({ categories: await store.categories() });
+}));
 
 // Get single list
-listsRouter.get('/:owner/:slug', optionalAuth, (req, res) => {
+listsRouter.get('/:owner/:slug', optionalAuth, route(async (req, res) => {
   const owner = req.params.owner as string;
   const slug = req.params.slug as string;
-  const list = getList(owner, slug);
+  const list = await store.get(owner, slug);
   if (!list) {
     res.status(404).json({ error: 'List not found' });
     return;
@@ -39,10 +42,10 @@ listsRouter.get('/:owner/:slug', optionalAuth, (req, res) => {
     return;
   }
   res.json(list);
-});
+}));
 
 // Create list
-listsRouter.post('/', optionalAuth, (req, res) => {
+listsRouter.post('/', optionalAuth, route(async (req, res) => {
   const { title, description, category, tags, content, visibility } = req.body;
 
   if (!title || !content) {
@@ -53,11 +56,7 @@ listsRouter.post('/', optionalAuth, (req, res) => {
   const owner = req.user?.username || '_anonymous';
   const slug = req.user ? slugify(title) : nanoid(8);
 
-  // Ensure unique slug
   let finalSlug = slug;
-  if (getList(owner, finalSlug)) {
-    finalSlug = `${slug}-${nanoid(4)}`;
-  }
 
   const now = new Date().toISOString();
   const meta: ListMeta = {
@@ -70,7 +69,10 @@ listsRouter.post('/', optionalAuth, (req, res) => {
     visibility: visibility || 'public',
   };
 
-  saveList(owner, finalSlug, meta, content);
+  if (!['public','unlisted','private'].includes(meta.visibility)) {
+    res.status(400).json({error:'Invalid visibility'});return;
+  }
+  while (!await store.create(owner, finalSlug, meta, content)) finalSlug = slug+'-'+nanoid(8);
 
   const response: Record<string, unknown> = {
     owner,
@@ -84,13 +86,13 @@ listsRouter.post('/', optionalAuth, (req, res) => {
   }
 
   res.status(201).json(response);
-});
+}));
 
 // Update list
-listsRouter.put('/:owner/:slug', optionalAuth, (req, res) => {
+listsRouter.put('/:owner/:slug', optionalAuth, route(async (req, res) => {
   const owner = req.params.owner as string;
   const slug = req.params.slug as string;
-  const existing = getList(owner, slug);
+  const existing = await store.get(owner, slug);
 
   if (!existing) {
     res.status(404).json({ error: 'List not found' });
@@ -110,22 +112,18 @@ listsRouter.put('/:owner/:slug', optionalAuth, (req, res) => {
 
   const { title, description, category, tags, content, visibility } = req.body;
 
-  const meta: ListMeta = {
-    title: title ?? existing.meta.title,
-    description: description ?? existing.meta.description,
-    category: category ?? existing.meta.category,
-    tags: tags ?? existing.meta.tags,
-    created: existing.meta.created,
-    updated: new Date().toISOString(),
-    visibility: visibility ?? existing.meta.visibility,
-  };
-
-  saveList(owner, slug, meta, content ?? existing.content);
+  if (visibility != null && !['public','unlisted','private'].includes(visibility)) {
+    res.status(400).json({error:'Invalid visibility'});return;
+  }
+  const patch: Partial<ListMeta> = Object.fromEntries(Object.entries({title,description,category,tags,visibility}).filter(([,v])=>v!=null));
+  patch.updated=new Date().toISOString();
+  const meta=await store.update(owner,slug,patch,content);
+  if(!meta){res.status(404).json({error:'List not found'});return;}
   res.json({ owner, slug, meta });
-});
+}));
 
 // Delete list
-listsRouter.delete('/:owner/:slug', requireAuth, (req, res) => {
+listsRouter.delete('/:owner/:slug', requireAuth, route(async (req, res) => {
   const owner = req.params.owner as string;
   const slug = req.params.slug as string;
 
@@ -134,10 +132,10 @@ listsRouter.delete('/:owner/:slug', requireAuth, (req, res) => {
     return;
   }
 
-  if (!deleteList(owner, slug)) {
+  if (!await store.remove(owner, slug)) {
     res.status(404).json({ error: 'List not found' });
     return;
   }
 
   res.json({ deleted: true });
-});
+}));

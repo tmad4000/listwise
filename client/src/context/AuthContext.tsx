@@ -18,7 +18,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     const token = localStorage.getItem('listwise_token');
-    if (!token) {
+    if (!token && import.meta.env.VITE_LISTWISE_STAGING_ID!=='1') {
       setLoading(false);
       return;
     }
@@ -47,6 +47,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const logout = useCallback(() => {
+    if(import.meta.env.VITE_LISTWISE_STAGING_ID==='1')void fetch('/api/auth/logout',{method:'POST'});
     localStorage.removeItem('listwise_token');
     setUser(null);
   }, []);
