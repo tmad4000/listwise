@@ -41,8 +41,14 @@ export function verifyEditToken(token: string): EditTokenPayload | null {
   }
 }
 
-export function optionalAuth(req: Request, _res: Response, next: NextFunction): void {
-  const authHeader = req.headers.authorization;
+export function optionalAuth(req: Request, res: Response, next: NextFunction): void {
+  let authHeader = req.headers.authorization;
+  if (!authHeader && process.env.LISTWISE_STORE==='postgres' && req.cookies?.['__Host-listwise-session']) {
+    if (!['GET','HEAD','OPTIONS'].includes(req.method) && req.headers.origin!=='https://listwise.stg.ideaflow.page:9026') {
+      res.sendStatus(403);return;
+    }
+    authHeader='Bearer '+req.cookies['__Host-listwise-session'];
+  }
   if (!authHeader?.startsWith('Bearer ')) {
     next();
     return;

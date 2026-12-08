@@ -40,6 +40,10 @@ export function getDataDir(): string {
 
 export function parseListFile(filePath: string): { meta: ListMeta; content: string } {
   const raw = fs.readFileSync(filePath, 'utf-8');
+  return parseMarkdown(raw);
+}
+
+export function parseMarkdown(raw: string): { meta: ListMeta; content: string } {
   const { data, content } = matter(raw);
   // Support legacy `public: true/false` and new `visibility` field
   let visibility: Visibility = 'public';
