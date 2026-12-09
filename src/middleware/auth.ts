@@ -1,5 +1,7 @@
 import { Request, Response, NextFunction } from 'express';
 import jwt from 'jsonwebtoken';
+import {activeReceipt, boundSession, browserSession, forgetBrowserSession, sessionCookie} from '../utils/browser-session.js';
+import {database} from '../utils/list-store.js';
 
 const JWT_SECRET = process.env.JWT_SECRET || 'listwise-dev-secret';
 
@@ -41,13 +43,25 @@ export function verifyEditToken(token: string): EditTokenPayload | null {
   }
 }
 
-export function optionalAuth(req: Request, res: Response, next: NextFunction): void {
+export async function optionalAuth(req: Request, res: Response, next: NextFunction): Promise<void> {
   let authHeader = req.headers.authorization;
   if (!authHeader && process.env.LISTWISE_STORE==='postgres' && req.cookies?.['__Host-listwise-session']) {
     if (!['GET','HEAD','OPTIONS'].includes(req.method) && req.headers.origin!=='https://listwise.stg.ideaflow.page:9026') {
       res.sendStatus(403);return;
     }
-    authHeader='Bearer '+req.cookies['__Host-listwise-session'];
+    const key = req.cookies[sessionCookie];
+    if (boundSession(key)) {
+      try {
+        const session = await browserSession(key);
+        if (session && await activeReceipt(session.receipt)) req.user = session.user;
+        else if (session) await forgetBrowserSession(key);
+      } catch {
+        res.sendStatus(503);return;
+      }
+      next();return;
+    }
+    if (process.env.IDEAFLOW_REQUIRE_SESSION_STATUS === '1') {next();return;}
+    authHeader='Bearer '+key;
   }
   if (!authHeader?.startsWith('Bearer ')) {
     next();
@@ -57,6 +71,10 @@ export function optionalAuth(req: Request, res: Response, next: NextFunction): v
     const token = authHeader.slice(7);
     const decoded = jwt.verify(token, JWT_SECRET) as AuthPayload;
     if (decoded.username) {
+      if (process.env.LISTWISE_STORE==='postgres' && process.env.IDEAFLOW_REQUIRE_SESSION_STATUS==='1') {
+        const {rowCount}=await database().query('SELECT 1 FROM listwise.users WHERE username=$1 AND sample AND subject IS NULL',[decoded.username]);
+        if (!rowCount) {next();return;}
+      }
       req.user = decoded;
     }
   } catch {
