@@ -8,3 +8,7 @@ CREATE TABLE IF NOT EXISTS listwise.users (
  created_at text NOT NULL, issuer text, subject text, UNIQUE(issuer,subject),
  CHECK ((issuer IS NULL)=(subject IS NULL)), CHECK (NOT sample OR subject IS NULL)
 );
+CREATE TABLE IF NOT EXISTS listwise.browser_sessions (
+ id text PRIMARY KEY, username text NOT NULL REFERENCES listwise.users(username),
+ binding text NOT NULL, expires_at timestamptz NOT NULL
+);

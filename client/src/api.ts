@@ -80,7 +80,7 @@ export const api = {
       body: JSON.stringify({ username }),
     }),
 
-  getMe: () => request<{ user: AuthUser | null }>('/auth/me'),
+  getMe: () => request<{ user: AuthUser | null; logoutMarker?: string; autoSignIn?: boolean }>('/auth/me'),
 
   getSampleAccounts: () => request<{ accounts: SampleAccount[] }>('/auth/sample-accounts'),
 

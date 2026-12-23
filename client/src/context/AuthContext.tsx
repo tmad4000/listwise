@@ -7,13 +7,15 @@ interface AuthContextType {
   login: (username: string, password: string) => Promise<void>;
   signup: (username: string, password: string, displayName: string) => Promise<void>;
   sampleLogin: (username: string) => Promise<void>;
-  logout: () => void;
+  logout: (localOnly?: boolean) => Promise<void>;
+  bound: boolean;
 }
 
 const AuthContext = createContext<AuthContextType | null>(null);
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<AuthUser | null>(null);
+  const [marker,setMarker] = useState('');
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
@@ -23,7 +25,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       return;
     }
     api.getMe()
-      .then(({ user }) => setUser(user))
+      .then(({user,logoutMarker,autoSignIn}) => {
+        setUser(user);setMarker(logoutMarker || '');
+        if (!user && autoSignIn && !token && window.top === window.self && !['/login','/signup'].includes(location.pathname)) {
+          location.replace('/api/auth/ideaflow?silent=1&next='+encodeURIComponent(location.pathname+location.search+location.hash));
+        }
+      })
       .catch(() => localStorage.removeItem('listwise_token'))
       .finally(() => setLoading(false));
   }, []);
@@ -46,14 +53,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setUser(user);
   }, []);
 
-  const logout = useCallback(() => {
-    if(import.meta.env.VITE_LISTWISE_STAGING_ID==='1')void fetch('/api/auth/logout',{method:'POST'});
+  const logout = useCallback(async (localOnly = false) => {
+    if(import.meta.env.VITE_LISTWISE_STAGING_ID==='1' && !localStorage.getItem('listwise_token')){
+      const response=await fetch('/api/auth/logout'+(localOnly?'/local':''),{method:'POST',headers:{'x-listwise-session':marker}});
+      if(!response.ok)throw Error('Sign-out could not be confirmed. Refresh and try again.');
+    }
+    setMarker('');
     localStorage.removeItem('listwise_token');
     setUser(null);
-  }, []);
+  }, [marker]);
 
   return (
-    <AuthContext.Provider value={{ user, loading, login, signup, sampleLogin, logout }}>
+    <AuthContext.Provider value={{ user, loading, login, signup, sampleLogin, logout, bound: Boolean(marker) }}>
       {children}
     </AuthContext.Provider>
   );
