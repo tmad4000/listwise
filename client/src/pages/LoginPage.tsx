@@ -40,6 +40,12 @@ export default function LoginPage() {
     }
   };
 
+  if (import.meta.env.VITE_LISTWISE_STAGING_ID==='1') return (
+    <div className="auth-page">
+      <h1>Sign in to Listwise</h1>
+      <a href="/api/auth/ideaflow">Continue with Ideaflow ID</a>
+    </div>
+  );
   return (
     <div className="auth-page">
       <h1>Log in to Listwise</h1>

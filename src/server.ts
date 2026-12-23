@@ -6,19 +6,21 @@ import morgan from 'morgan';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { listsRouter } from './routes/lists.js';
+import {postgresMode} from './utils/list-store.js';
+import {oidcRouter} from './routes/oidc.js';
 import { authRouter } from './routes/auth.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const app = express();
 const PORT = parseInt(process.env.PORT || '3100');
 
-app.use(cors());
+if (!postgresMode) app.use(cors());
 app.use(express.json());
 app.use(cookieParser());
-app.use(morgan('tiny'));
+if (!postgresMode) app.use(morgan('tiny'));
 
 // API routes
-app.use('/api/auth', authRouter);
+app.use('/api/auth', postgresMode ? oidcRouter() : authRouter);
 app.use('/api/lists', listsRouter);
 
 // Health check
